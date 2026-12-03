@@ -8,10 +8,92 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="css/style.css">
+    <style>
+      .admin-login-container {
+        max-width: 440px;
+        margin-top: 10vh;
+      }
+
+      .admin-login-container h1 {
+        margin-bottom: 24px;
+      }
+
+      .admin-error {
+        margin: 16px 0 0;
+        color: var(--danger);
+        font-size: 14px;
+      }
+
+      .admin-dashboard-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        margin-top: 10vh;
+      }
+
+      .admin-dashboard-header h1 {
+        margin-bottom: 0;
+      }
+
+      .admin-dashboard {
+        padding: 24px;
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        background: var(--white);
+        box-shadow: 0 8px 24px rgba(47, 107, 255, 0.08);
+        color: var(--text);
+      }
+
+      @media (min-width: 768px) {
+        .admin-dashboard {
+          padding: 32px;
+        }
+      }
+    </style>
   </head>
   <body>
     <main class="container admin-container">
-      <h1>Rekap Pengunjung</h1>
+      <section class="container admin-login-container" id="login-view" aria-labelledby="login-title" hidden>
+        <form class="card" id="login-form">
+          <h1 id="login-title">Masuk Admin</h1>
+          <div class="field">
+            <label for="admin-email">Email</label>
+            <input
+              class="input"
+              id="admin-email"
+              name="email"
+              type="email"
+              autocomplete="username"
+              required
+            >
+          </div>
+          <div class="field">
+            <label for="admin-password">Password</label>
+            <input
+              class="input"
+              id="admin-password"
+              name="password"
+              type="password"
+              autocomplete="current-password"
+              required
+            >
+          </div>
+          <button class="button button-primary" id="login-button" type="submit">Masuk</button>
+          <p class="admin-error" id="login-error" role="status" aria-live="polite"></p>
+        </form>
+      </section>
+
+      <section id="dashboard-view" hidden>
+        <header class="admin-dashboard-header">
+          <h1>Rekap Pengunjung</h1>
+          <button class="button button-secondary" id="logout-button" type="button">Keluar</button>
+        </header>
+        <div class="admin-dashboard" aria-live="polite">Dashboard</div>
+        <p class="admin-error" id="dashboard-error" role="status" aria-live="polite"></p>
+      </section>
     </main>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script type="module" src="js/admin.js"></script>
   </body>
 </html>
