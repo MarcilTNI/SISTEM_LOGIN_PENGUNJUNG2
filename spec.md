@@ -1,0 +1,130 @@
+# SPEC: Web Registrasi Pengunjung Stand
+
+> Dokumen ini adalah sumber kebenaran proyek. AI assistant WAJIB membaca file ini (dan `design.md`) sebelum menulis kode, dan TIDAK BOLEH menambah fitur, library, atau file di luar yang tertulis di sini. Jika ada yang ambigu, tanyakan dulu, jangan berasumsi.
+
+## 1. Tujuan
+
+Acara Entrepreneur Fair kampus mewajibkan pendataan pengunjung stand secara digital. Pengunjung scan QR code di stand, mengisi form singkat di HP, dan data tersimpan. Panitia kelompok (admin) melihat dan mengekspor rekap pengunjung.
+
+## 2. Tech Stack (WAJIB, jangan diganti)
+
+- Frontend: **HTML + CSS + JavaScript biasa (vanilla)**. DILARANG memakai React, Vue, Tailwind, Bootstrap, jQuery, atau bundler/build tool.
+- Backend/DB: **Supabase** (free tier): Postgres + Auth + Row Level Security.
+- Library: hanya `@supabase/supabase-js` v2 lewat CDN (`https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2`).
+- Font: Inter lewat Google Fonts (fallback `system-ui, sans-serif`).
+- Hosting: static hosting gratis (Netlify / Vercel / GitHub Pages).
+
+## 3. Struktur File
+
+```
+/
+├── index.html        # halaman pengunjung (form)
+├── admin.html        # halaman admin (login + rekap)
+├── css/style.css     # satu file CSS untuk semua halaman
+├── js/config.js      # SUPABASE_URL dan SUPABASE_ANON_KEY
+├── js/visitor.js     # logika form pengunjung
+├── js/admin.js       # logika login + dashboard admin
+├── spec.md
+└── design.md
+```
+
+Jangan membuat file/folder lain tanpa persetujuan.
+
+## 4. Fitur
+
+### 4.1 Halaman Pengunjung (`index.html`)
+
+Form dengan 3 field, semua wajib:
+
+| Field | Aturan |
+|---|---|
+| Nama | 2 sampai 100 karakter, trim spasi |
+| Nomor telepon / WhatsApp | Terima format `08xx`, `+628xx`, `628xx`, boleh ada spasi/strip. Normalisasi ke format `62xxxxxxxxxx` (hanya angka) sebelum dikirim. Panjang akhir 10 sampai 15 digit. |
+| Email | Format email valid, diubah ke huruf kecil (lowercase) dan trim |
+
+Perilaku:
+1. Validasi di sisi client sebelum kirim (pesan error muncul di bawah field terkait, bahasa Indonesia).
+2. Saat submit: tombol disabled + teks "Mengirim...", mencegah klik ganda.
+3. Insert ke tabel `visitors`.
+4. **Deteksi duplikat**: pengunjung anonim TIDAK punya izin membaca tabel, jadi jangan melakukan select untuk mengecek. Cukup insert, lalu tangkap error Postgres kode `23505` (unique violation). Lihat `error.message` / `error.details`: jika menyebut `visitors_phone_key` tampilkan "Nomor telepon ini sudah terdaftar."; jika `visitors_email_key` tampilkan "Email ini sudah terdaftar."
+5. Sukses: sembunyikan form, tampilkan layar sukses ("Terima kasih! Kunjunganmu sudah tercatat.").
+6. Error jaringan/lainnya: pesan umum "Gagal mengirim, coba lagi." dan form tetap terisi.
+7. Jangan menambahkan `.select()` setelah `.insert()` di sisi pengunjung (akan gagal karena tidak ada izin SELECT untuk anon).
+
+### 4.2 Halaman Admin (`admin.html`)
+
+1. **Login** dengan Supabase Auth (email + password). Tidak ada fitur daftar/registrasi di UI.
+2. Setelah login, tampilkan **dashboard**:
+   - Kartu ringkasan: total pengunjung, pengunjung hari ini.
+   - Tabel pengunjung (nomor urut, nama, telepon, email, waktu daftar), urut terbaru di atas.
+   - Kolom pencarian (filter client-side berdasarkan nama/telepon/email).
+   - Tombol **Export CSV** (dibuat di client, nama file `pengunjung-YYYY-MM-DD.csv`, pakai BOM UTF-8 agar terbaca di Excel).
+   - Tombol **Hapus** per baris dengan konfirmasi (untuk membuang data uji/spam).
+   - Tombol **Refresh** dan **Keluar**.
+3. Jika belum login, halaman hanya menampilkan form login. Jika sesi habis, kembali ke login.
+4. Tabel harus nyaman di HP (scroll horizontal di dalam container, bukan seluruh halaman).
+
+## 5. Database (Supabase)
+
+Jalankan di SQL Editor Supabase:
+
+```sql
+create table public.visitors (
+  id uuid primary key default gen_random_uuid(),
+  name text not null check (char_length(name) between 2 and 100),
+  phone text not null check (phone ~ '^[0-9]{10,15}$'),
+  email text not null check (
+    char_length(email) <= 254
+    and email = lower(email)
+    and email ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$'
+  ),
+  created_at timestamptz not null default now(),
+  constraint visitors_phone_key unique (phone),
+  constraint visitors_email_key unique (email)
+);
+
+alter table public.visitors enable row level security;
+
+-- Pengunjung (anon) hanya boleh MENAMBAH data
+create policy "anon can insert"
+  on public.visitors for insert
+  to anon
+  with check (true);
+
+-- Hanya admin (authenticated) yang boleh MEMBACA
+create policy "admin can read"
+  on public.visitors for select
+  to authenticated
+  using (true);
+
+-- Hanya admin yang boleh MENGHAPUS
+create policy "admin can delete"
+  on public.visitors for delete
+  to authenticated
+  using (true);
+```
+
+Catatan duplikat: nomor telepon dan email masing-masing unik. Jika salah satunya sudah ada, pendaftaran ditolak.
+
+## 6. Keamanan (WAJIB)
+
+- `SUPABASE_ANON_KEY` boleh ada di kode frontend (memang dirancang publik), karena perlindungan data ada di RLS.
+- **DILARANG KERAS** memakai atau menulis `service_role` key di kode mana pun.
+- Di Supabase Dashboard: **Authentication, Providers/Sign In, matikan "Allow new users to sign up"**. Kalau tidak, siapa pun bisa mendaftar akun lalu dianggap `authenticated` dan bisa membaca semua data.
+- Akun admin dibuat manual lewat Dashboard (Authentication, Users, Add user), dengan password kuat.
+- Semua teks dari database ditampilkan memakai `textContent`, BUKAN `innerHTML` (cegah XSS).
+- Jangan `console.log` data pengunjung atau token.
+
+## 7. Di Luar Cakupan (JANGAN dikerjakan)
+
+Verifikasi OTP/email, kirim email/WhatsApp otomatis, multi-admin dengan role, grafik/analitik, dark mode, PWA/offline mode, upload gambar, framework apa pun.
+
+## 8. Kriteria Selesai
+
+- [ ] Scan QR membuka form dan form berfungsi di HP (Android dan iPhone).
+- [ ] Data masuk ke Supabase; duplikat telepon atau email ditolak dengan pesan yang benar.
+- [ ] Tanpa login, data tidak bisa dibaca lewat API (diuji: request SELECT dengan anon key mengembalikan kosong/ditolak).
+- [ ] Admin bisa login, melihat rekap, mencari, menghapus, dan export CSV yang terbuka rapi di Excel.
+- [ ] Halaman pengunjung ringan (tanpa gambar besar) dan terbuka cepat di jaringan lambat.
+- [ ] Sudah dideploy dan QR code sudah diuji scan.
+
