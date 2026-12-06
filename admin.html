@@ -3,54 +3,13 @@
   <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Admin | Rekap Pengunjung</title>
+    <title>Admin</title>
+    <meta name="description" content="Halaman admin untuk mengelola dan melihat rekap pengunjung stand.">
+    <meta name="robots" content="noindex, nofollow">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/style.css">
-    <style>
-      .admin-login-container {
-        max-width: 440px;
-        margin-top: 10vh;
-      }
-
-      .admin-login-container h1 {
-        margin-bottom: 24px;
-      }
-
-      .admin-error {
-        margin: 16px 0 0;
-        color: var(--danger);
-        font-size: 14px;
-      }
-
-      .admin-dashboard-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 16px;
-        margin-top: 10vh;
-      }
-
-      .admin-dashboard-header h1 {
-        margin-bottom: 0;
-      }
-
-      .admin-dashboard {
-        padding: 24px;
-        border: 1px solid var(--border);
-        border-radius: 16px;
-        background: var(--white);
-        box-shadow: 0 8px 24px rgba(47, 107, 255, 0.08);
-        color: var(--text);
-      }
-
-      @media (min-width: 768px) {
-        .admin-dashboard {
-          padding: 32px;
-        }
-      }
-    </style>
+    <link rel="stylesheet" href="/css/style.css">
   </head>
   <body>
     <main class="container admin-container">
@@ -89,11 +48,51 @@
           <h1>Rekap Pengunjung</h1>
           <button class="button button-secondary" id="logout-button" type="button">Keluar</button>
         </header>
-        <div class="admin-dashboard" aria-live="polite">Dashboard</div>
+        <div class="admin-summary-grid" aria-live="polite">
+          <article class="card admin-summary-card">
+            <h2>Total pengunjung</h2>
+            <p id="total-visitors">0</p>
+          </article>
+          <article class="card admin-summary-card">
+            <h2>Pengunjung hari ini</h2>
+            <p id="today-visitors">0</p>
+          </article>
+        </div>
+        <div class="admin-toolbar">
+          <div class="admin-search">
+            <label for="visitor-search">Cari pengunjung</label>
+            <input
+              class="input"
+              id="visitor-search"
+              type="search"
+              autocomplete="off"
+              placeholder="Nama, telepon, atau email"
+            >
+          </div>
+          <button class="button button-secondary" id="refresh-button" type="button">Refresh</button>
+          <button class="button button-secondary" id="export-button" type="button">Export CSV</button>
+        </div>
+        <section class="card admin-table-card" aria-label="Daftar pengunjung">
+          <div class="table-container">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">No</th>
+                  <th scope="col">Nama</th>
+                  <th scope="col">Telepon</th>
+                  <th scope="col">Email</th>
+                  <th scope="col">Waktu daftar</th>
+                  <th scope="col">Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="visitor-table-body"></tbody>
+            </table>
+          </div>
+        </section>
         <p class="admin-error" id="dashboard-error" role="status" aria-live="polite"></p>
       </section>
     </main>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script type="module" src="js/admin.js"></script>
+    <script type="module" src="/js/admin.js"></script>
   </body>
 </html>
