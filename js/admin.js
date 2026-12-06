@@ -11,9 +11,19 @@ const dashboardError = document.getElementById("dashboard-error");
 const searchInput = document.getElementById("visitor-search");
 const refreshButton = document.getElementById("refresh-button");
 const exportButton = document.getElementById("export-button");
+const adminToolbar = document.querySelector(".admin-toolbar");
 const totalVisitors = document.getElementById("total-visitors");
 const todayVisitors = document.getElementById("today-visitors");
 const visitorTableBody = document.getElementById("visitor-table-body");
+const realtimeStatus = document.createElement("span");
+const realtimeStatusDot = document.createElement("span");
+const realtimeStatusText = document.createElement("span");
+realtimeStatus.className = "admin-realtime-status";
+realtimeStatus.setAttribute("role", "status");
+realtimeStatus.setAttribute("aria-live", "polite");
+realtimeStatusDot.className = "admin-realtime-dot";
+realtimeStatus.append(realtimeStatusDot, realtimeStatusText);
+adminToolbar.append(realtimeStatus);
 const dateFormatter = new Intl.DateTimeFormat("id-ID", {
   day: "numeric",
   month: "long",
@@ -35,6 +45,13 @@ let activeUserId = null;
 let visitors = [];
 let loadGeneration = 0;
 let activeLoadCount = 0;
+let realtimeChannel = null;
+let realtimeReloadTimer = null;
+let realtimeRemoval = Promise.resolve(true);
+let realtimeLifecycleGeneration = 0;
+let disconnectedSinceSubscribe = false;
+const highlightedVisitorIds = new Set();
+const highlightTimers = new Map();
 
 function getJakartaDateKey(date) {
   const parts = dateKeyFormatter.formatToParts(date);
@@ -84,6 +101,10 @@ function renderVisitors() {
 
   matchingVisitors.forEach((visitor, index) => {
     const row = document.createElement("tr");
+    row.dataset.visitorId = visitor.id;
+    if (highlightedVisitorIds.has(visitor.id)) {
+      row.classList.add("admin-live-highlight");
+    }
     row.append(
       createCell(String(index + 1)),
       createCell(visitor.name),
@@ -107,7 +128,7 @@ function renderVisitors() {
 
 async function loadVisitors() {
   if (!activeUserId) {
-    return;
+    return false;
   }
 
   const requestingUserId = activeUserId;
@@ -123,25 +144,194 @@ async function loadVisitors() {
       .order("created_at", { ascending: false });
 
     if (activeUserId !== requestingUserId || loadGeneration !== requestingGeneration) {
-      return;
+      return false;
     }
 
     if (error) {
       dashboardError.textContent = "Data pengunjung gagal dimuat. Coba Refresh.";
-      return;
+      return false;
     }
 
     visitors = data;
     updateSummary();
     renderVisitors();
+    return true;
   } catch {
     if (activeUserId === requestingUserId && loadGeneration === requestingGeneration) {
       dashboardError.textContent = "Data pengunjung gagal dimuat. Coba Refresh.";
     }
+    return false;
   } finally {
     activeLoadCount -= 1;
     refreshButton.disabled = activeLoadCount > 0;
   }
+}
+
+function updateRealtimeStatus(isConnected) {
+  realtimeStatus.classList.toggle("is-live", isConnected);
+  realtimeStatusDot.classList.toggle("is-live", isConnected);
+  realtimeStatusText.textContent = isConnected ? "Live" : "Menyambung ulang...";
+}
+
+function clearVisitorHighlight(visitorId) {
+  const timer = highlightTimers.get(visitorId);
+  if (timer !== undefined) {
+    window.clearTimeout(timer);
+    highlightTimers.delete(visitorId);
+  }
+  highlightedVisitorIds.delete(visitorId);
+}
+
+function clearVisitorHighlights() {
+  highlightTimers.forEach((timer) => window.clearTimeout(timer));
+  highlightTimers.clear();
+  highlightedVisitorIds.clear();
+}
+
+function highlightVisitor(visitorId) {
+  clearVisitorHighlight(visitorId);
+  highlightedVisitorIds.add(visitorId);
+  const timer = window.setTimeout(() => {
+    highlightedVisitorIds.delete(visitorId);
+    highlightTimers.delete(visitorId);
+    const row = Array.from(visitorTableBody.querySelectorAll("tr"))
+      .find((item) => item.dataset.visitorId === visitorId);
+    if (row) {
+      row.classList.remove("admin-live-highlight");
+    }
+  }, 4000);
+  highlightTimers.set(visitorId, timer);
+}
+
+function handleRealtimeInsert(record) {
+  if (
+    !record
+    || typeof record.id !== "string"
+    || typeof record.name !== "string"
+    || typeof record.phone !== "string"
+    || typeof record.email !== "string"
+    || typeof record.created_at !== "string"
+    || visitors.some((visitor) => visitor.id === record.id)
+  ) {
+    return;
+  }
+
+  visitors.unshift(record);
+  highlightVisitor(record.id);
+  updateSummary();
+  renderVisitors();
+}
+
+function handleRealtimeDelete(record) {
+  if (!record || typeof record.id !== "string") {
+    return;
+  }
+
+  const previousCount = visitors.length;
+  visitors = visitors.filter((visitor) => visitor.id !== record.id);
+  if (visitors.length !== previousCount) {
+    clearVisitorHighlight(record.id);
+    updateSummary();
+    renderVisitors();
+  }
+}
+
+function stopRealtime() {
+  realtimeLifecycleGeneration += 1;
+  if (realtimeReloadTimer !== null) {
+    window.clearInterval(realtimeReloadTimer);
+    realtimeReloadTimer = null;
+  }
+
+  disconnectedSinceSubscribe = false;
+  updateRealtimeStatus(false);
+  const channel = realtimeChannel;
+  realtimeChannel = null;
+  if (channel) {
+    realtimeRemoval = supabase.removeChannel(channel).then((status) => {
+      if (status !== "ok" && activeUserId) {
+        dashboardError.textContent = "Koneksi realtime gagal dihentikan dengan benar.";
+      }
+      return status === "ok";
+    }).catch(() => {
+      if (activeUserId) {
+        dashboardError.textContent = "Koneksi realtime gagal dihentikan dengan benar.";
+      }
+      return false;
+    });
+  }
+}
+
+function startRealtime(userId) {
+  if (!activeUserId || activeUserId !== userId || realtimeChannel) {
+    return;
+  }
+
+  const lifecycleGeneration = ++realtimeLifecycleGeneration;
+  updateRealtimeStatus(false);
+  realtimeRemoval.then((removed) => {
+    if (
+      lifecycleGeneration !== realtimeLifecycleGeneration
+      || activeUserId !== userId
+      || realtimeChannel
+    ) {
+      return;
+    }
+
+    realtimeReloadTimer = window.setInterval(() => {
+      if (activeUserId === userId) {
+        loadVisitors();
+      }
+    }, 60000);
+
+    if (!removed) {
+      return;
+    }
+
+    let channel;
+    channel = supabase
+      .channel("admin-visitors")
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "visitors" },
+        (payload) => {
+          if (realtimeChannel === channel && activeUserId === userId) {
+            handleRealtimeInsert(payload.new);
+          }
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "DELETE", schema: "public", table: "visitors" },
+        (payload) => {
+          if (realtimeChannel === channel && activeUserId === userId) {
+            handleRealtimeDelete(payload.old);
+          }
+        }
+      )
+      .subscribe((status) => {
+        if (realtimeChannel !== channel || activeUserId !== userId) {
+          return;
+        }
+
+        if (status === "SUBSCRIBED") {
+          const shouldReload = disconnectedSinceSubscribe;
+          disconnectedSinceSubscribe = false;
+          updateRealtimeStatus(true);
+          if (shouldReload) {
+            loadVisitors();
+          }
+        } else if (
+          status === "CHANNEL_ERROR"
+          || status === "TIMED_OUT"
+          || status === "CLOSED"
+        ) {
+          disconnectedSinceSubscribe = true;
+          updateRealtimeStatus(false);
+        }
+      });
+    realtimeChannel = channel;
+  });
 }
 
 async function deleteVisitor(visitor, deleteButton) {
@@ -174,6 +364,7 @@ async function deleteVisitor(visitor, deleteButton) {
     }
 
     visitors = visitors.filter((item) => item.id !== visitor.id);
+    clearVisitorHighlight(visitor.id);
     updateSummary();
     renderVisitors();
     await loadVisitors();
@@ -219,13 +410,19 @@ function showSession(session) {
   if (isLoggedIn) {
     loginError.textContent = "";
     if (activeUserId !== session.user.id) {
+      stopRealtime();
+      clearVisitorHighlights();
       activeUserId = session.user.id;
       visitors = [];
       updateSummary();
       renderVisitors();
-      loadVisitors();
+      loadVisitors().then(() => {
+        startRealtime(session.user.id);
+      });
     }
   } else {
+    stopRealtime();
+    clearVisitorHighlights();
     activeUserId = null;
     loadGeneration += 1;
     visitors = [];

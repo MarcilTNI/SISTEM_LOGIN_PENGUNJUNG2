@@ -64,6 +64,21 @@ Perilaku:
 3. Jika belum login, halaman hanya menampilkan form login. Jika sesi habis, kembali ke login.
 4. Tabel harus nyaman di HP (scroll horizontal di dalam container, bukan seluruh halaman).
 
+### 4.3 Realtime di Panel Admin
+
+Pengunjung baru harus muncul di panel admin otomatis tanpa refresh halaman.
+
+1. Gunakan **Supabase Realtime (Postgres Changes)** lewat `supabase-js` yang sudah ada. Tidak boleh menambah library lain.
+2. Subscribe hanya setelah admin login, dan berhenti subscribe (`removeChannel`) saat Keluar atau sesi habis.
+3. Event `INSERT`: tambahkan baris baru di posisi paling atas tabel tanpa memuat ulang seluruh data, lalu perbarui kartu Total dan Hari ini. Baris baru diberi highlight latar `--blue-50` selama sekitar 4 detik lalu kembali normal (tanpa animasi berat).
+4. Event `DELETE`: hapus baris berdasarkan `id` dari data lokal, lalu perbarui kartu ringkasan.
+5. Filter pencarian yang sedang aktif tetap berlaku untuk baris yang masuk lewat realtime.
+6. Tampilkan indikator status koneksi kecil di toolbar: titik hijau + "Live" saat tersambung, titik abu-abu + "Menyambung ulang..." saat terputus.
+7. **Pengaman**: saat koneksi realtime kembali tersambung (status `SUBSCRIBED` setelah sempat terputus), muat ulang seluruh data satu kali agar tidak ada pengunjung yang terlewat. Selain itu, jalankan pemuatan ulang otomatis setiap 60 detik sebagai cadangan jika realtime gagal.
+8. Hindari baris ganda: sebelum menambah baris dari event `INSERT`, pastikan `id` tersebut belum ada di data lokal.
+9. Tombol Refresh tetap ada sebagai cadangan manual.
+10. Data dari event realtime tetap ditampilkan dengan `textContent`, dan jangan `console.log` isi event.
+
 ## 5. Database (Supabase)
 
 Jalankan di SQL Editor Supabase:
@@ -106,6 +121,14 @@ create policy "admin can delete"
 
 Catatan duplikat: nomor telepon dan email masing-masing unik. Jika salah satunya sudah ada, pendaftaran ditolak.
 
+Untuk fitur realtime (bagian 4.3), jalankan juga SQL ini sekali di SQL Editor:
+
+```sql
+alter publication supabase_realtime add table public.visitors;
+```
+
+Realtime tetap mengikuti RLS: hanya user yang login (`authenticated`) yang menerima event, pengunjung anonim tidak menerima data apa pun.
+
 ## 6. Keamanan (WAJIB)
 
 - `SUPABASE_ANON_KEY` boleh ada di kode frontend (memang dirancang publik), karena perlindungan data ada di RLS.
@@ -125,6 +148,7 @@ Verifikasi OTP/email, kirim email/WhatsApp otomatis, multi-admin dengan role, gr
 - [ ] Data masuk ke Supabase; duplikat telepon atau email ditolak dengan pesan yang benar.
 - [ ] Tanpa login, data tidak bisa dibaca lewat API (diuji: request SELECT dengan anon key mengembalikan kosong/ditolak).
 - [ ] Admin bisa login, melihat rekap, mencari, menghapus, dan export CSV yang terbuka rapi di Excel.
+- [ ] Pengunjung baru yang mendaftar muncul di panel admin dalam beberapa detik tanpa refresh, dan penghapusan ikut terlihat langsung.
+- [ ] Indikator "Live" tampil saat tersambung, dan data tetap lengkap setelah koneksi sempat terputus.
 - [ ] Halaman pengunjung ringan (tanpa gambar besar) dan terbuka cepat di jaringan lambat.
 - [ ] Sudah dideploy dan QR code sudah diuji scan.
-

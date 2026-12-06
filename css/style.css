@@ -305,6 +305,32 @@ tbody tr:last-child td {
   font-weight: 500;
 }
 
+.admin-realtime-status {
+  display: inline-flex;
+  min-height: 48px;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.admin-realtime-dot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.admin-realtime-dot.is-live {
+  background: var(--success);
+}
+
+.admin-live-highlight {
+  background-color: var(--blue-50);
+}
+
 .admin-table-card {
   padding: 16px;
 }
