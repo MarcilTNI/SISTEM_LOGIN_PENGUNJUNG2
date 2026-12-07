@@ -5,6 +5,31 @@ const appEl = document.getElementById("admin-app");
 
 let visitorsData = [];
 let filteredData = [];
+let visitorsChannel = null;
+let refreshIntervalId = null;
+let dashboardGeneration = 0;
+let dashboardIsActive = false;
+let highlightedVisitorTimeouts = new Map();
+
+function stopDashboardRealtime() {
+  dashboardGeneration += 1;
+
+  if (refreshIntervalId !== null) {
+    window.clearInterval(refreshIntervalId);
+    refreshIntervalId = null;
+  }
+
+  if (visitorsChannel) {
+    const channel = visitorsChannel;
+    visitorsChannel = null;
+    void supabaseClient.removeChannel(channel);
+  }
+
+  for (const timeoutId of highlightedVisitorTimeouts.values()) {
+    window.clearTimeout(timeoutId);
+  }
+  highlightedVisitorTimeouts.clear();
+}
 
 function formatWibDate(isoString) {
   return new Intl.DateTimeFormat("id-ID", {
@@ -28,6 +53,8 @@ function getLocalDateKey(dateObj) {
 }
 
 function renderLoginView(errorMessage = "") {
+  dashboardIsActive = false;
+  stopDashboardRealtime();
   appEl.replaceChildren();
 
   const wrap = document.createElement("section");
@@ -130,6 +157,11 @@ function exportCsv() {
 }
 
 async function renderDashboardView() {
+  if (dashboardIsActive) return;
+
+  stopDashboardRealtime();
+  dashboardIsActive = true;
+  const viewGeneration = dashboardGeneration;
   appEl.replaceChildren();
 
   const header = document.createElement("header");
@@ -197,6 +229,24 @@ async function renderDashboardView() {
   searchInput.style.flex = "1 1 220px";
   searchInput.placeholder = "Cari nama atau NIM / NIP...";
 
+  const realtimeStatus = document.createElement("span");
+  realtimeStatus.style.display = "inline-flex";
+  realtimeStatus.style.alignItems = "center";
+  realtimeStatus.style.gap = "6px";
+  realtimeStatus.style.color = "var(--muted)";
+  realtimeStatus.setAttribute("aria-live", "polite");
+
+  const realtimeStatusDot = document.createElement("span");
+  realtimeStatusDot.style.width = "8px";
+  realtimeStatusDot.style.height = "8px";
+  realtimeStatusDot.style.borderRadius = "50%";
+  realtimeStatusDot.style.backgroundColor = "var(--muted)";
+  realtimeStatusDot.setAttribute("aria-hidden", "true");
+
+  const realtimeStatusText = document.createElement("span");
+  realtimeStatusText.textContent = "Menyambung ulang...";
+  realtimeStatus.append(realtimeStatusDot, realtimeStatusText);
+
   const refreshBtn = document.createElement("button");
   refreshBtn.type = "button";
   refreshBtn.className = "button button-secondary";
@@ -208,7 +258,11 @@ async function renderDashboardView() {
   exportBtn.textContent = "Export CSV";
   exportBtn.addEventListener("click", exportCsv);
 
-  toolbar.append(searchInput, refreshBtn, exportBtn);
+  toolbar.append(searchInput, realtimeStatus, refreshBtn, exportBtn);
+
+  const loadError = document.createElement("p");
+  loadError.className = "error-message";
+  loadError.hidden = true;
 
   const tableWrap = document.createElement("div");
   tableWrap.className = "table-container admin-table-card";
@@ -227,7 +281,19 @@ async function renderDashboardView() {
   table.append(thead, tbody);
   tableWrap.append(table);
 
-  appEl.append(header, summaryWrap, toolbar, tableWrap);
+  appEl.append(header, summaryWrap, toolbar, loadError, tableWrap);
+
+  let isLoadingVisitors = false;
+  let reloadAfterCurrentLoad = false;
+  let pendingRealtimeEvents = [];
+  let shouldSyncOnNextSubscription = false;
+
+  function setRealtimeStatus(isConnected) {
+    realtimeStatusText.textContent = isConnected ? "Live" : "Menyambung ulang...";
+    realtimeStatusDot.style.backgroundColor = isConnected
+      ? "var(--success)"
+      : "var(--muted)";
+  }
 
   function paintTableAndStats() {
     const todayKey = getLocalDateKey(new Date());
@@ -241,6 +307,10 @@ async function renderDashboardView() {
     tbody.replaceChildren();
     filteredData.forEach((row, index) => {
       const tr = document.createElement("tr");
+      tr.dataset.visitorId = row.id;
+      if (highlightedVisitorTimeouts.has(row.id)) {
+        tr.style.backgroundColor = "var(--blue-50)";
+      }
 
       const tdNo = document.createElement("td");
       tdNo.textContent = String(index + 1);
@@ -293,22 +363,129 @@ async function renderDashboardView() {
     paintTableAndStats();
   }
 
-  async function loadVisitors() {
-    const { data, error } = await supabaseClient
-      .from("visitors")
-      .select("*")
-      .order("created_at", { ascending: false });
+  function applyRealtimeEvent(eventType, payload) {
+    if (eventType === "INSERT") {
+      const visitor = payload.new;
+      if (!visitor || !visitor.id || visitorsData.some((item) => item.id === visitor.id)) {
+        return;
+      }
 
-    if (!error && Array.isArray(data)) {
-      visitorsData = data;
-      applySearch();
+      visitorsData.unshift(visitor);
+      const previousTimeout = highlightedVisitorTimeouts.get(visitor.id);
+      if (previousTimeout !== undefined) {
+        window.clearTimeout(previousTimeout);
+      }
+
+      const timeoutId = window.setTimeout(() => {
+        highlightedVisitorTimeouts.delete(visitor.id);
+        const row = Array.from(tbody.rows).find(
+          (item) => item.dataset.visitorId === visitor.id
+        );
+        if (row) row.style.backgroundColor = "";
+      }, 4000);
+      highlightedVisitorTimeouts.set(visitor.id, timeoutId);
+    } else if (eventType === "DELETE") {
+      const visitorId = payload.old && payload.old.id;
+      if (!visitorId) return;
+
+      visitorsData = visitorsData.filter((item) => item.id !== visitorId);
+      const timeoutId = highlightedVisitorTimeouts.get(visitorId);
+      if (timeoutId !== undefined) {
+        window.clearTimeout(timeoutId);
+        highlightedVisitorTimeouts.delete(visitorId);
+      }
+    } else {
+      return;
+    }
+
+    applySearch();
+  }
+
+  function handleRealtimeEvent(eventType, payload) {
+    if (isLoadingVisitors) {
+      pendingRealtimeEvents.push({ eventType, payload });
+      return;
+    }
+    applyRealtimeEvent(eventType, payload);
+  }
+
+  async function loadVisitors() {
+    if (isLoadingVisitors) {
+      reloadAfterCurrentLoad = true;
+      return;
+    }
+
+    isLoadingVisitors = true;
+    try {
+      const { data, error } = await supabaseClient
+        .from("visitors")
+        .select("*")
+        .order("created_at", { ascending: false });
+
+      if (viewGeneration !== dashboardGeneration) return;
+
+      if (error) {
+        loadError.textContent = "Gagal memuat data pengunjung. Coba Refresh.";
+        loadError.hidden = false;
+      } else if (Array.isArray(data)) {
+        visitorsData = data;
+        applySearch();
+        loadError.textContent = "";
+        loadError.hidden = true;
+      }
+    } finally {
+      if (viewGeneration === dashboardGeneration) {
+        isLoadingVisitors = false;
+        for (const event of pendingRealtimeEvents) {
+          applyRealtimeEvent(event.eventType, event.payload);
+        }
+        pendingRealtimeEvents = [];
+
+        if (reloadAfterCurrentLoad) {
+          reloadAfterCurrentLoad = false;
+          void loadVisitors();
+        }
+      }
     }
   }
 
   searchInput.addEventListener("input", applySearch);
   refreshBtn.addEventListener("click", loadVisitors);
 
+  const channel = supabaseClient
+    .channel("admin-visitors")
+    .on(
+      "postgres_changes",
+      { event: "INSERT", schema: "public", table: "visitors" },
+      (payload) => handleRealtimeEvent("INSERT", payload)
+    )
+    .on(
+      "postgres_changes",
+      { event: "DELETE", schema: "public", table: "visitors" },
+      (payload) => handleRealtimeEvent("DELETE", payload)
+    );
+
+  visitorsChannel = channel;
+  channel.subscribe((status) => {
+    if (visitorsChannel !== channel || viewGeneration !== dashboardGeneration) return;
+
+    if (status === "SUBSCRIBED") {
+      setRealtimeStatus(true);
+      if (shouldSyncOnNextSubscription) {
+        shouldSyncOnNextSubscription = false;
+        void loadVisitors();
+      }
+    } else {
+      setRealtimeStatus(false);
+      shouldSyncOnNextSubscription = true;
+    }
+  });
+
   await loadVisitors();
+  if (viewGeneration !== dashboardGeneration || !dashboardIsActive) return;
+  refreshIntervalId = window.setInterval(() => {
+    void loadVisitors();
+  }, 60000);
 }
 
 async function init() {
@@ -319,10 +496,10 @@ async function init() {
     renderLoginView();
   }
 
-  supabaseClient.auth.onAuthStateChange(async (_event, session) => {
+  supabaseClient.auth.onAuthStateChange((_event, session) => {
     if (session) {
-      await renderDashboardView();
-    } else {
+      if (!dashboardIsActive) void renderDashboardView();
+    } else if (dashboardIsActive) {
       renderLoginView();
     }
   });
