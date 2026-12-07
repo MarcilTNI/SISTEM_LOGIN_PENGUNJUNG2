@@ -1,493 +1,331 @@
-import { SUPABASE_ANON_KEY, SUPABASE_URL } from "./config.js";
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js";
 
-const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-const loginView = document.getElementById("login-view");
-const dashboardView = document.getElementById("dashboard-view");
-const loginForm = document.getElementById("login-form");
-const loginButton = document.getElementById("login-button");
-const loginError = document.getElementById("login-error");
-const logoutButton = document.getElementById("logout-button");
-const dashboardError = document.getElementById("dashboard-error");
-const searchInput = document.getElementById("visitor-search");
-const refreshButton = document.getElementById("refresh-button");
-const exportButton = document.getElementById("export-button");
-const adminToolbar = document.querySelector(".admin-toolbar");
-const totalVisitors = document.getElementById("total-visitors");
-const todayVisitors = document.getElementById("today-visitors");
-const visitorTableBody = document.getElementById("visitor-table-body");
-const realtimeStatus = document.createElement("span");
-const realtimeStatusDot = document.createElement("span");
-const realtimeStatusText = document.createElement("span");
-realtimeStatus.className = "admin-realtime-status";
-realtimeStatus.setAttribute("role", "status");
-realtimeStatus.setAttribute("aria-live", "polite");
-realtimeStatusDot.className = "admin-realtime-dot";
-realtimeStatus.append(realtimeStatusDot, realtimeStatusText);
-adminToolbar.append(realtimeStatus);
-const dateFormatter = new Intl.DateTimeFormat("id-ID", {
-  day: "numeric",
-  month: "long",
-  year: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-  hourCycle: "h23",
-  timeZone: "Asia/Jakarta"
-});
-const dateKeyFormatter = new Intl.DateTimeFormat("en-CA", {
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-  timeZone: "Asia/Jakarta"
-});
+const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const appEl = document.getElementById("admin-app");
 
-let activeUserId = null;
-let visitors = [];
-let loadGeneration = 0;
-let activeLoadCount = 0;
-let realtimeChannel = null;
-let realtimeReloadTimer = null;
-let realtimeRemoval = Promise.resolve(true);
-let realtimeLifecycleGeneration = 0;
-let disconnectedSinceSubscribe = false;
-const highlightedVisitorIds = new Set();
-const highlightTimers = new Map();
+let visitorsData = [];
+let filteredData = [];
 
-function getJakartaDateKey(date) {
-  const parts = dateKeyFormatter.formatToParts(date);
-  const year = parts.find((part) => part.type === "year").value;
-  const month = parts.find((part) => part.type === "month").value;
-  const day = parts.find((part) => part.type === "day").value;
-  return `${year}-${month}-${day}`;
+function formatWibDate(isoString) {
+  return new Intl.DateTimeFormat("id-ID", {
+    timeZone: "Asia/Jakarta",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit"
+  }).format(new Date(isoString));
 }
 
-function formatRegistrationTime(value) {
-  return `${dateFormatter.format(new Date(value))} WIB`;
+function getLocalDateKey(dateObj) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).format(dateObj);
 }
 
-function updateSummary() {
-  const today = getJakartaDateKey(new Date());
-  totalVisitors.textContent = String(visitors.length);
-  todayVisitors.textContent = String(
-    visitors.filter((visitor) => getJakartaDateKey(new Date(visitor.created_at)) === today).length
-  );
-}
+function renderLoginView(errorMessage = "") {
+  appEl.replaceChildren();
 
-function createCell(value) {
-  const cell = document.createElement("td");
-  cell.textContent = value;
-  return cell;
-}
+  const wrap = document.createElement("section");
+  wrap.className = "card";
+  wrap.style.maxWidth = "440px";
+  wrap.style.margin = "32px auto";
 
-function renderVisitors() {
-  const searchTerm = searchInput.value.trim().toLocaleLowerCase("id-ID");
-  const matchingVisitors = visitors.filter((visitor) =>
-    [visitor.name, visitor.phone, visitor.email]
-      .some((value) => value.toLocaleLowerCase("id-ID").includes(searchTerm))
-  );
-  visitorTableBody.replaceChildren();
+  const heading = document.createElement("h1");
+  heading.textContent = "Login Admin";
 
-  if (matchingVisitors.length === 0) {
-    const row = document.createElement("tr");
-    const cell = document.createElement("td");
-    cell.colSpan = 6;
-    cell.textContent = visitors.length === 0
-      ? "Belum ada data pengunjung."
-      : "Tidak ada pengunjung yang cocok.";
-    row.append(cell);
-    visitorTableBody.append(row);
-    return;
-  }
+  const desc = document.createElement("p");
+  desc.className = "lead";
+  desc.textContent = "Masuk untuk melihat dan mengekspor data pengunjung stand.";
 
-  matchingVisitors.forEach((visitor, index) => {
-    const row = document.createElement("tr");
-    row.dataset.visitorId = visitor.id;
-    if (highlightedVisitorIds.has(visitor.id)) {
-      row.classList.add("admin-live-highlight");
-    }
-    row.append(
-      createCell(String(index + 1)),
-      createCell(visitor.name),
-      createCell(visitor.phone),
-      createCell(visitor.email),
-      createCell(formatRegistrationTime(visitor.created_at))
-    );
+  const form = document.createElement("form");
+  form.id = "login-form";
 
-    const actionCell = document.createElement("td");
-    const deleteButton = document.createElement("button");
-    deleteButton.className = "button button-danger";
-    deleteButton.type = "button";
-    deleteButton.textContent = "Hapus";
-    deleteButton.setAttribute("aria-label", `Hapus data ${visitor.name}`);
-    deleteButton.addEventListener("click", () => deleteVisitor(visitor, deleteButton));
-    actionCell.append(deleteButton);
-    row.append(actionCell);
-    visitorTableBody.append(row);
-  });
-}
+  const emailField = document.createElement("div");
+  emailField.className = "field";
+  const emailLabel = document.createElement("label");
+  emailLabel.htmlFor = "admin-email";
+  emailLabel.textContent = "Email";
+  const emailInput = document.createElement("input");
+  emailInput.id = "admin-email";
+  emailInput.type = "email";
+  emailInput.className = "input";
+  emailInput.autocomplete = "email";
+  emailInput.required = true;
+  emailField.append(emailLabel, emailInput);
 
-async function loadVisitors() {
-  if (!activeUserId) {
-    return false;
-  }
+  const passField = document.createElement("div");
+  passField.className = "field";
+  const passLabel = document.createElement("label");
+  passLabel.htmlFor = "admin-password";
+  passLabel.textContent = "Password";
+  const passInput = document.createElement("input");
+  passInput.id = "admin-password";
+  passInput.type = "password";
+  passInput.className = "input";
+  passInput.autocomplete = "current-password";
+  passInput.required = true;
+  passField.append(passLabel, passInput);
 
-  const requestingUserId = activeUserId;
-  const requestingGeneration = ++loadGeneration;
-  activeLoadCount += 1;
-  refreshButton.disabled = true;
-  dashboardError.textContent = "";
+  const errText = document.createElement("p");
+  errText.className = "error-message";
+  errText.setAttribute("aria-live", "polite");
+  errText.textContent = errorMessage;
 
-  try {
-    const { data, error } = await supabase
-      .from("visitors")
-      .select("id, name, phone, email, created_at")
-      .order("created_at", { ascending: false });
+  const submitBtn = document.createElement("button");
+  submitBtn.type = "submit";
+  submitBtn.className = "button button-primary";
+  submitBtn.textContent = "Masuk";
 
-    if (activeUserId !== requestingUserId || loadGeneration !== requestingGeneration) {
-      return false;
-    }
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    errText.textContent = "";
+    submitBtn.disabled = true;
+    submitBtn.textContent = "Masuk...";
 
-    if (error) {
-      dashboardError.textContent = "Data pengunjung gagal dimuat. Coba Refresh.";
-      return false;
-    }
-
-    visitors = data;
-    updateSummary();
-    renderVisitors();
-    return true;
-  } catch {
-    if (activeUserId === requestingUserId && loadGeneration === requestingGeneration) {
-      dashboardError.textContent = "Data pengunjung gagal dimuat. Coba Refresh.";
-    }
-    return false;
-  } finally {
-    activeLoadCount -= 1;
-    refreshButton.disabled = activeLoadCount > 0;
-  }
-}
-
-function updateRealtimeStatus(isConnected) {
-  realtimeStatus.classList.toggle("is-live", isConnected);
-  realtimeStatusDot.classList.toggle("is-live", isConnected);
-  realtimeStatusText.textContent = isConnected ? "Live" : "Menyambung ulang...";
-}
-
-function clearVisitorHighlight(visitorId) {
-  const timer = highlightTimers.get(visitorId);
-  if (timer !== undefined) {
-    window.clearTimeout(timer);
-    highlightTimers.delete(visitorId);
-  }
-  highlightedVisitorIds.delete(visitorId);
-}
-
-function clearVisitorHighlights() {
-  highlightTimers.forEach((timer) => window.clearTimeout(timer));
-  highlightTimers.clear();
-  highlightedVisitorIds.clear();
-}
-
-function highlightVisitor(visitorId) {
-  clearVisitorHighlight(visitorId);
-  highlightedVisitorIds.add(visitorId);
-  const timer = window.setTimeout(() => {
-    highlightedVisitorIds.delete(visitorId);
-    highlightTimers.delete(visitorId);
-    const row = Array.from(visitorTableBody.querySelectorAll("tr"))
-      .find((item) => item.dataset.visitorId === visitorId);
-    if (row) {
-      row.classList.remove("admin-live-highlight");
-    }
-  }, 4000);
-  highlightTimers.set(visitorId, timer);
-}
-
-function handleRealtimeInsert(record) {
-  if (
-    !record
-    || typeof record.id !== "string"
-    || typeof record.name !== "string"
-    || typeof record.phone !== "string"
-    || typeof record.email !== "string"
-    || typeof record.created_at !== "string"
-    || visitors.some((visitor) => visitor.id === record.id)
-  ) {
-    return;
-  }
-
-  visitors.unshift(record);
-  highlightVisitor(record.id);
-  updateSummary();
-  renderVisitors();
-}
-
-function handleRealtimeDelete(record) {
-  if (!record || typeof record.id !== "string") {
-    return;
-  }
-
-  const previousCount = visitors.length;
-  visitors = visitors.filter((visitor) => visitor.id !== record.id);
-  if (visitors.length !== previousCount) {
-    clearVisitorHighlight(record.id);
-    updateSummary();
-    renderVisitors();
-  }
-}
-
-function stopRealtime() {
-  realtimeLifecycleGeneration += 1;
-  if (realtimeReloadTimer !== null) {
-    window.clearInterval(realtimeReloadTimer);
-    realtimeReloadTimer = null;
-  }
-
-  disconnectedSinceSubscribe = false;
-  updateRealtimeStatus(false);
-  const channel = realtimeChannel;
-  realtimeChannel = null;
-  if (channel) {
-    realtimeRemoval = supabase.removeChannel(channel).then((status) => {
-      if (status !== "ok" && activeUserId) {
-        dashboardError.textContent = "Koneksi realtime gagal dihentikan dengan benar.";
-      }
-      return status === "ok";
-    }).catch(() => {
-      if (activeUserId) {
-        dashboardError.textContent = "Koneksi realtime gagal dihentikan dengan benar.";
-      }
-      return false;
+    const { error } = await supabaseClient.auth.signInWithPassword({
+      email: emailInput.value.trim(),
+      password: passInput.value
     });
-  }
-}
-
-function startRealtime(userId) {
-  if (!activeUserId || activeUserId !== userId || realtimeChannel) {
-    return;
-  }
-
-  const lifecycleGeneration = ++realtimeLifecycleGeneration;
-  updateRealtimeStatus(false);
-  realtimeRemoval.then((removed) => {
-    if (
-      lifecycleGeneration !== realtimeLifecycleGeneration
-      || activeUserId !== userId
-      || realtimeChannel
-    ) {
-      return;
-    }
-
-    realtimeReloadTimer = window.setInterval(() => {
-      if (activeUserId === userId) {
-        loadVisitors();
-      }
-    }, 60000);
-
-    if (!removed) {
-      return;
-    }
-
-    let channel;
-    channel = supabase
-      .channel("admin-visitors")
-      .on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "visitors" },
-        (payload) => {
-          if (realtimeChannel === channel && activeUserId === userId) {
-            handleRealtimeInsert(payload.new);
-          }
-        }
-      )
-      .on(
-        "postgres_changes",
-        { event: "DELETE", schema: "public", table: "visitors" },
-        (payload) => {
-          if (realtimeChannel === channel && activeUserId === userId) {
-            handleRealtimeDelete(payload.old);
-          }
-        }
-      )
-      .subscribe((status) => {
-        if (realtimeChannel !== channel || activeUserId !== userId) {
-          return;
-        }
-
-        if (status === "SUBSCRIBED") {
-          const shouldReload = disconnectedSinceSubscribe;
-          disconnectedSinceSubscribe = false;
-          updateRealtimeStatus(true);
-          if (shouldReload) {
-            loadVisitors();
-          }
-        } else if (
-          status === "CHANNEL_ERROR"
-          || status === "TIMED_OUT"
-          || status === "CLOSED"
-        ) {
-          disconnectedSinceSubscribe = true;
-          updateRealtimeStatus(false);
-        }
-      });
-    realtimeChannel = channel;
-  });
-}
-
-async function deleteVisitor(visitor, deleteButton) {
-  const requestingUserId = activeUserId;
-  if (!requestingUserId) {
-    return;
-  }
-
-  if (!window.confirm(`Hapus data pengunjung ${visitor.name}?`)) {
-    return;
-  }
-
-  deleteButton.disabled = true;
-  dashboardError.textContent = "";
-
-  try {
-    const { error } = await supabase
-      .from("visitors")
-      .delete()
-      .eq("id", visitor.id);
-
-    if (activeUserId !== requestingUserId) {
-      return;
-    }
 
     if (error) {
-      dashboardError.textContent = "Data pengunjung gagal dihapus. Coba lagi.";
-      deleteButton.disabled = false;
-      return;
+      submitBtn.disabled = false;
+      submitBtn.textContent = "Masuk";
+      renderLoginView("Email atau password salah.");
     }
+  });
 
-    visitors = visitors.filter((item) => item.id !== visitor.id);
-    clearVisitorHighlight(visitor.id);
-    updateSummary();
-    renderVisitors();
-    await loadVisitors();
-  } catch {
-    if (activeUserId === requestingUserId) {
-      dashboardError.textContent = "Data pengunjung gagal dihapus. Coba lagi.";
-      deleteButton.disabled = false;
-    }
-  }
+  form.append(emailField, passField, errText, submitBtn);
+  wrap.append(heading, desc, form);
+  appEl.append(wrap);
 }
 
-function escapeCsvValue(value) {
-  return `"${String(value).replace(/"/g, '""')}"`;
-}
+function exportCsv() {
+  const todayKey = getLocalDateKey(new Date());
+  const headers = ["No", "Nama", "NIM / NIP", "Waktu daftar"];
+  const escapeCsv = (val) => `"${String(val ?? "").replaceAll('"', '""')}"`;
 
-function exportVisitors() {
-  const rows = [
-    ["No", "Nama", "Telepon", "Email", "Waktu daftar"],
-    ...visitors.map((visitor, index) => [
-      String(index + 1),
-      visitor.name,
-      visitor.phone,
-      visitor.email,
-      formatRegistrationTime(visitor.created_at)
-    ])
-  ];
-  const csv = `\uFEFF${rows.map((row) => row.map(escapeCsvValue).join(",")).join("\r\n")}`;
-  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const rows = filteredData.map((row, idx) => [
+    escapeCsv(idx + 1),
+    escapeCsv(row.name),
+    escapeCsv(row.nim_nip),
+    escapeCsv(formatWibDate(row.created_at))
+  ].join(","));
+
+  const csvContent = "\uFEFF" + [headers.map(escapeCsv).join(","), ...rows].join("\n");
+  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+
   const link = document.createElement("a");
   link.href = url;
-  link.download = `pengunjung-${getJakartaDateKey(new Date())}.csv`;
-  document.body.append(link);
+  link.download = `pengunjung-${todayKey}.csv`;
+  document.body.appendChild(link);
   link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }
 
-function showSession(session) {
-  const isLoggedIn = Boolean(session);
-  loginView.hidden = isLoggedIn;
-  dashboardView.hidden = !isLoggedIn;
+async function renderDashboardView() {
+  appEl.replaceChildren();
 
-  if (isLoggedIn) {
-    loginError.textContent = "";
-    if (activeUserId !== session.user.id) {
-      stopRealtime();
-      clearVisitorHighlights();
-      activeUserId = session.user.id;
-      visitors = [];
-      updateSummary();
-      renderVisitors();
-      loadVisitors().then(() => {
-        startRealtime(session.user.id);
+  const header = document.createElement("header");
+  header.style.display = "flex";
+  header.style.justifyContent = "space-between";
+  header.style.alignItems = "center";
+  header.style.gap = "12px";
+  header.style.marginBottom = "20px";
+
+  const title = document.createElement("h1");
+  title.style.margin = "0";
+  title.textContent = "Rekap Pengunjung";
+
+  const logoutBtn = document.createElement("button");
+  logoutBtn.type = "button";
+  logoutBtn.className = "button button-secondary";
+  logoutBtn.textContent = "Keluar";
+  logoutBtn.addEventListener("click", async () => {
+    await supabaseClient.auth.signOut();
+  });
+
+  header.append(title, logoutBtn);
+
+  const summaryWrap = document.createElement("section");
+  summaryWrap.style.display = "grid";
+  summaryWrap.style.gridTemplateColumns = "repeat(auto-fit, minmax(200px, 1fr))";
+  summaryWrap.style.gap = "12px";
+  summaryWrap.style.marginBottom = "16px";
+
+  const totalCard = document.createElement("div");
+  totalCard.className = "card";
+  const totalLabel = document.createElement("p");
+  totalLabel.className = "lead";
+  totalLabel.style.margin = "0 0 4px";
+  totalLabel.textContent = "Total pengunjung";
+  const totalValue = document.createElement("strong");
+  totalValue.style.fontSize = "24px";
+  totalValue.style.color = "var(--navy-900)";
+  totalValue.textContent = "0";
+  totalCard.append(totalLabel, totalValue);
+
+  const todayCard = document.createElement("div");
+  todayCard.className = "card";
+  const todayLabel = document.createElement("p");
+  todayLabel.className = "lead";
+  todayLabel.style.margin = "0 0 4px";
+  todayLabel.textContent = "Pengunjung hari ini";
+  const todayValue = document.createElement("strong");
+  todayValue.style.fontSize = "24px";
+  todayValue.style.color = "var(--navy-900)";
+  todayValue.textContent = "0";
+  todayCard.append(todayLabel, todayValue);
+
+  summaryWrap.append(totalCard, todayCard);
+
+  const toolbar = document.createElement("section");
+  toolbar.style.display = "flex";
+  toolbar.style.flexWrap = "wrap";
+  toolbar.style.gap = "10px";
+  toolbar.style.marginBottom = "16px";
+
+  const searchInput = document.createElement("input");
+  searchInput.type = "search";
+  searchInput.className = "input";
+  searchInput.style.flex = "1 1 220px";
+  searchInput.placeholder = "Cari nama atau NIM / NIP...";
+
+  const refreshBtn = document.createElement("button");
+  refreshBtn.type = "button";
+  refreshBtn.className = "button button-secondary";
+  refreshBtn.textContent = "Refresh";
+
+  const exportBtn = document.createElement("button");
+  exportBtn.type = "button";
+  exportBtn.className = "button button-secondary";
+  exportBtn.textContent = "Export CSV";
+  exportBtn.addEventListener("click", exportCsv);
+
+  toolbar.append(searchInput, refreshBtn, exportBtn);
+
+  const tableWrap = document.createElement("div");
+  tableWrap.className = "table-container admin-table-card";
+
+  const table = document.createElement("table");
+  const thead = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  ["No", "Nama", "NIM / NIP", "Waktu daftar", "Aksi"].forEach((col) => {
+    const th = document.createElement("th");
+    th.textContent = col;
+    headRow.append(th);
+  });
+  thead.append(headRow);
+
+  const tbody = document.createElement("tbody");
+  table.append(thead, tbody);
+  tableWrap.append(table);
+
+  appEl.append(header, summaryWrap, toolbar, tableWrap);
+
+  function paintTableAndStats() {
+    const todayKey = getLocalDateKey(new Date());
+    const todayCount = visitorsData.filter(
+      (item) => getLocalDateKey(new Date(item.created_at)) === todayKey
+    ).length;
+
+    totalValue.textContent = String(visitorsData.length);
+    todayValue.textContent = String(todayCount);
+
+    tbody.replaceChildren();
+    filteredData.forEach((row, index) => {
+      const tr = document.createElement("tr");
+
+      const tdNo = document.createElement("td");
+      tdNo.textContent = String(index + 1);
+
+      const tdName = document.createElement("td");
+      tdName.textContent = row.name;
+
+      const tdNimNip = document.createElement("td");
+      tdNimNip.textContent = row.nim_nip || "";
+
+      const tdTime = document.createElement("td");
+      tdTime.textContent = formatWibDate(row.created_at);
+
+      const tdAction = document.createElement("td");
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "button button-danger";
+      delBtn.textContent = "Hapus";
+      delBtn.addEventListener("click", async () => {
+        const ok = window.confirm(`Hapus data pengunjung "${row.name}"?`);
+        if (!ok) return;
+
+        const { error } = await supabaseClient
+          .from("visitors")
+          .delete()
+          .eq("id", row.id);
+
+        if (!error) {
+          await loadVisitors();
+        }
       });
-    }
-  } else {
-    stopRealtime();
-    clearVisitorHighlights();
-    activeUserId = null;
-    loadGeneration += 1;
-    visitors = [];
-    updateSummary();
-    renderVisitors();
-  }
-}
+      tdAction.append(delBtn);
 
-loginForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  loginError.textContent = "";
-  loginButton.disabled = true;
-  loginButton.textContent = "Memeriksa...";
-
-  try {
-    const formData = new FormData(loginForm);
-    const { error } = await supabase.auth.signInWithPassword({
-      email: formData.get("email").trim(),
-      password: formData.get("password")
+      tr.append(tdNo, tdName, tdNimNip, tdTime, tdAction);
+      tbody.append(tr);
     });
+  }
 
-    if (error) {
-      loginError.textContent = "Email atau password salah.";
+  function applySearch() {
+    const q = searchInput.value.trim().toLowerCase();
+    if (!q) {
+      filteredData = [...visitorsData];
+    } else {
+      filteredData = visitorsData.filter(
+        (item) =>
+          String(item.name || "").toLowerCase().includes(q) ||
+          String(item.nim_nip || "").toLowerCase().includes(q)
+      );
     }
-  } catch {
-    loginError.textContent = "Email atau password salah.";
-  } finally {
-    loginButton.disabled = false;
-    loginButton.textContent = "Masuk";
+    paintTableAndStats();
   }
-});
 
-logoutButton.addEventListener("click", async () => {
-  logoutButton.disabled = true;
-  dashboardError.textContent = "";
+  async function loadVisitors() {
+    const { data, error } = await supabaseClient
+      .from("visitors")
+      .select("*")
+      .order("created_at", { ascending: false });
 
-  try {
-    const { error } = await supabase.auth.signOut();
-    if (error) {
-      dashboardError.textContent = "Tidak dapat keluar. Coba lagi.";
+    if (!error && Array.isArray(data)) {
+      visitorsData = data;
+      applySearch();
     }
-  } catch {
-    dashboardError.textContent = "Tidak dapat keluar. Coba lagi.";
-  } finally {
-    logoutButton.disabled = false;
   }
-});
 
-searchInput.addEventListener("input", renderVisitors);
-refreshButton.addEventListener("click", loadVisitors);
-exportButton.addEventListener("click", exportVisitors);
+  searchInput.addEventListener("input", applySearch);
+  refreshBtn.addEventListener("click", loadVisitors);
 
-supabase.auth.onAuthStateChange((_event, session) => {
-  showSession(session);
-});
-
-try {
-  const { data, error } = await supabase.auth.getSession();
-  if (error) {
-    showSession(null);
-    loginError.textContent = "Sesi tidak dapat diperiksa. Muat ulang halaman.";
-  } else {
-    showSession(data.session);
-  }
-} catch {
-  showSession(null);
-  loginError.textContent = "Sesi tidak dapat diperiksa. Muat ulang halaman.";
+  await loadVisitors();
 }
+
+async function init() {
+  const { data } = await supabaseClient.auth.getSession();
+  if (data.session) {
+    await renderDashboardView();
+  } else {
+    renderLoginView();
+  }
+
+  supabaseClient.auth.onAuthStateChange(async (_event, session) => {
+    if (session) {
+      await renderDashboardView();
+    } else {
+      renderLoginView();
+    }
+  });
+}
+
+init();

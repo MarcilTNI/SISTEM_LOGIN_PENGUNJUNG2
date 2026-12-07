@@ -34,19 +34,18 @@ Jangan membuat file/folder lain tanpa persetujuan.
 
 ### 4.1 Halaman Pengunjung (`index.html`)
 
-Form dengan 3 field, semua wajib:
+Form dengan 2 field, semua wajib:
 
 | Field | Aturan |
 |---|---|
 | Nama | 2 sampai 100 karakter, trim spasi |
-| Nomor telepon / WhatsApp | Terima format `08xx`, `+628xx`, `628xx`, boleh ada spasi/strip. Normalisasi ke format `62xxxxxxxxxx` (hanya angka) sebelum dikirim. Panjang akhir 10 sampai 15 digit. |
-| Email | Format email valid, diubah ke huruf kecil (lowercase) dan trim |
+| NIM / NIP | Hanya angka, 5 sampai 25 digit. Karakter selain angka dihapus sebelum dikirim. |
 
 Perilaku:
 1. Validasi di sisi client sebelum kirim (pesan error muncul di bawah field terkait, bahasa Indonesia).
 2. Saat submit: tombol disabled + teks "Mengirim...", mencegah klik ganda.
 3. Insert ke tabel `visitors`.
-4. **Deteksi duplikat**: pengunjung anonim TIDAK punya izin membaca tabel, jadi jangan melakukan select untuk mengecek. Cukup insert, lalu tangkap error Postgres kode `23505` (unique violation). Lihat `error.message` / `error.details`: jika menyebut `visitors_phone_key` tampilkan "Nomor telepon ini sudah terdaftar."; jika `visitors_email_key` tampilkan "Email ini sudah terdaftar."
+4. **Deteksi duplikat**: pengunjung anonim TIDAK punya izin membaca tabel, jadi jangan melakukan select untuk mengecek. Cukup insert, lalu tangkap error Postgres kode `23505` (unique violation). Jika menyebut `visitors_nim_nip_key`, tampilkan "NIM / NIP ini sudah terdaftar."
 5. Sukses: sembunyikan form, tampilkan layar sukses ("Terima kasih! Kunjunganmu sudah tercatat.").
 6. Error jaringan/lainnya: pesan umum "Gagal mengirim, coba lagi." dan form tetap terisi.
 7. Jangan menambahkan `.select()` setelah `.insert()` di sisi pengunjung (akan gagal karena tidak ada izin SELECT untuk anon).
@@ -56,8 +55,8 @@ Perilaku:
 1. **Login** dengan Supabase Auth (email + password). Tidak ada fitur daftar/registrasi di UI.
 2. Setelah login, tampilkan **dashboard**:
    - Kartu ringkasan: total pengunjung, pengunjung hari ini.
-   - Tabel pengunjung (nomor urut, nama, telepon, email, waktu daftar), urut terbaru di atas.
-   - Kolom pencarian (filter client-side berdasarkan nama/telepon/email).
+   - Tabel pengunjung (nomor urut, nama, NIM / NIP, waktu daftar), urut terbaru di atas.
+   - Kolom pencarian (filter client-side berdasarkan nama dan NIM / NIP).
    - Tombol **Export CSV** (dibuat di client, nama file `pengunjung-YYYY-MM-DD.csv`, pakai BOM UTF-8 agar terbaca di Excel).
    - Tombol **Hapus** per baris dengan konfirmasi (untuk membuang data uji/spam).
    - Tombol **Refresh** dan **Keluar**.
@@ -87,15 +86,9 @@ Jalankan di SQL Editor Supabase:
 create table public.visitors (
   id uuid primary key default gen_random_uuid(),
   name text not null check (char_length(name) between 2 and 100),
-  phone text not null check (phone ~ '^[0-9]{10,15}$'),
-  email text not null check (
-    char_length(email) <= 254
-    and email = lower(email)
-    and email ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$'
-  ),
+  nim_nip text not null check (nim_nip ~ '^[0-9]{5,25}$'),
   created_at timestamptz not null default now(),
-  constraint visitors_phone_key unique (phone),
-  constraint visitors_email_key unique (email)
+  constraint visitors_nim_nip_key unique (nim_nip)
 );
 
 alter table public.visitors enable row level security;
@@ -119,7 +112,26 @@ create policy "admin can delete"
   using (true);
 ```
 
-Catatan duplikat: nomor telepon dan email masing-masing unik. Jika salah satunya sudah ada, pendaftaran ditolak.
+Catatan duplikat: NIM / NIP unik. Jika sudah terdaftar, pendaftaran ditolak.
+
+Jika tabel lama sudah berisi kolom `phone` dan `email`, jalankan migrasi berikut setelah membuat backup. Data pengunjung lama dipertahankan dengan NIM / NIP kosong; informasi telepon dan email lama dihapus. Data lama tanpa NIM / NIP tidak dapat digunakan untuk pendaftaran baru.
+
+```sql
+alter table public.visitors add column nim_nip text;
+alter table public.visitors drop constraint if exists visitors_phone_key;
+alter table public.visitors drop constraint if exists visitors_email_key;
+alter table public.visitors drop column if exists phone;
+alter table public.visitors drop column if exists email;
+create unique index visitors_nim_nip_key
+  on public.visitors (nim_nip)
+  where nim_nip is not null;
+
+drop policy if exists "anon can insert" on public.visitors;
+create policy "anon can insert"
+  on public.visitors for insert
+  to anon
+  with check (nim_nip ~ '^[0-9]{5,25}$');
+```
 
 Untuk fitur realtime (bagian 4.3), jalankan juga SQL ini sekali di SQL Editor:
 
@@ -145,7 +157,7 @@ Verifikasi OTP/email, kirim email/WhatsApp otomatis, multi-admin dengan role, gr
 ## 8. Kriteria Selesai
 
 - [ ] Scan QR membuka form dan form berfungsi di HP (Android dan iPhone).
-- [ ] Data masuk ke Supabase; duplikat telepon atau email ditolak dengan pesan yang benar.
+- [ ] Data masuk ke Supabase; NIM / NIP duplikat ditolak dengan pesan yang benar.
 - [ ] Tanpa login, data tidak bisa dibaca lewat API (diuji: request SELECT dengan anon key mengembalikan kosong/ditolak).
 - [ ] Admin bisa login, melihat rekap, mencari, menghapus, dan export CSV yang terbuka rapi di Excel.
 - [ ] Pengunjung baru yang mendaftar muncul di panel admin dalam beberapa detik tanpa refresh, dan penghapusan ikut terlihat langsung.

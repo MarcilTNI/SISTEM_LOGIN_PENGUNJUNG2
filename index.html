@@ -1,130 +1,74 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="id">
-  <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Registrasi Pengunjung Stand</title>
-    <meta name="description" content="Daftarkan kunjungan Anda ke stand Entrepreneur Fair dengan mengisi formulir singkat.">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/css/style.css">
-    <style>
-      .brand {
-        margin-bottom: 40px;
-        color: var(--navy-900);
-        font-size: 15px;
-        font-weight: 600;
-      }
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Form registrasi digital pengunjung stand Entrepreneur Fair." />
+  <title>Registrasi Pengunjung Stand</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <main class="container visitor-container" id="app">
+    <header>
+      <p style="margin: 0 0 16px; font-weight: 600; color: var(--navy-900);">Stand Entrepreneur Fair</p>
+    </header>
 
-      .intro {
-        margin-bottom: 24px;
-      }
+    <p class="eyebrow">Entrepreneur Fair</p>
+    <h1>Registrasi <span style="color: var(--blue-600);">Pengunjung</span></h1>
+    <p class="lead">Silakan isi nama dan NIM / NIP untuk mencatat kunjunganmu di stand.</p>
 
-      .eyebrow {
-        margin-bottom: 8px;
-        color: var(--blue-600);
-        font-size: 12px;
-        font-weight: 600;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-      }
-
-      .intro p:last-child {
-        margin-bottom: 0;
-      }
-
-      .visitor-footer {
-        margin: 20px 0 0;
-        color: var(--muted);
-        font-size: 13px;
-        text-align: center;
-      }
-
-      .form-error {
-        margin: 16px 0 0;
-        color: var(--danger);
-        font-size: 14px;
-      }
-
-      .field .error-message:empty {
-        display: none;
-      }
-
-      .visitor-success {
-        margin-top: 24px;
-      }
-    </style>
-  </head>
-  <body>
-    <main class="container visitor-container">
-      <header class="brand">BookingYukk! - Kelompok 4</header>
-      <section class="intro" aria-labelledby="page-title">
-        <p class="eyebrow">Entrepreneur Fair</p>
-        <h1 id="page-title">Catat kunjunganmu</h1>
-        <p>Isi data singkat berikut untuk membantu kami mendata pengunjung stand.</p>
-      </section>
-
-      <form id="visitor-form" class="card" novalidate>
+    <section class="card" id="form-card">
+      <form id="visitor-form" novalidate>
         <div class="field">
-          <label for="visitor-name">Nama</label>
+          <label for="name">Nama</label>
           <input
             class="input"
-            id="visitor-name"
+            id="name"
             name="name"
             type="text"
             autocomplete="name"
-            minlength="2"
-            maxlength="100"
-            aria-describedby="name-error"
+            placeholder="Contoh: Budi Santoso"
             required
-          >
+          />
           <p class="error-message" id="name-error" aria-live="polite"></p>
         </div>
 
         <div class="field">
-          <label for="visitor-phone">Nomor telepon</label>
+          <label for="nim-nip">NIM / NIP</label>
           <input
             class="input"
-            id="visitor-phone"
-            name="phone"
-            type="tel"
-            autocomplete="tel"
-            inputmode="tel"
-            aria-describedby="phone-error"
+            id="nim-nip"
+            name="nim_nip"
+            type="text"
+            inputmode="numeric"
+            autocomplete="off"
+            placeholder="Contoh: 17260123"
             required
-          >
-          <p class="error-message" id="phone-error" aria-live="polite"></p>
+          />
+          <p class="error-message" id="nim-nip-error" aria-live="polite"></p>
         </div>
 
-        <div class="field">
-          <label for="visitor-email">Email</label>
-          <input
-            class="input"
-            id="visitor-email"
-            name="email"
-            type="email"
-            autocomplete="email"
-            maxlength="254"
-            aria-describedby="email-error"
-            required
-          >
-          <p class="error-message" id="email-error" aria-live="polite"></p>
-        </div>
+        <p class="error-message" id="form-error" aria-live="polite"></p>
 
-        <button class="button button-primary" id="submit-button" type="submit">Kirim</button>
-        <p class="form-error" id="form-error" role="status" aria-live="polite"></p>
+        <button class="button button-primary" id="submit-btn" type="submit">Kirim</button>
       </form>
+    </section>
 
-      <section class="success-screen visitor-success" id="success-screen" aria-live="polite" hidden>
-        <span class="success-icon" aria-hidden="true">✓</span>
-        <h2>Terima kasih!</h2>
-        <p>Kunjunganmu sudah tercatat.</p>
-      </section>
+    <section class="success-screen" id="success-card" hidden aria-live="polite">
+      <div class="success-icon" aria-hidden="true">✓</div>
+      <h2 style="margin: 0 0 8px; color: var(--navy-900);">Terima kasih!</h2>
+      <p class="lead" style="margin: 0;">Terima kasih! Kunjunganmu sudah tercatat.</p>
+    </section>
 
-      <footer class="visitor-footer">Kelompok 4 · Entrepreneur Fair</footer>
-    </main>
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script type="module" src="/js/visitor.js"></script>
-  </body>
+    <footer style="margin-top: 20px; font-size: 13px; color: var(--muted); text-align: center;">
+      Registrasi Pengunjung Stand · Entrepreneur Fair
+    </footer>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script type="module" src="js/visitor.js"></script>
+</body>
 </html>

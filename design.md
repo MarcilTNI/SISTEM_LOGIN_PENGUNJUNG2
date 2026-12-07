@@ -58,7 +58,7 @@ Latar halaman: `linear-gradient(160deg, var(--bg-from), var(--bg-to))`, opsional
 **Halaman Pengunjung (`index.html`)**
 1. Header sederhana: BookingYukk! - Kelompok 4.
 2. Eyebrow + judul + satu kalimat penjelasan.
-3. Kartu berisi form (Nama, Nomor telepon, Email, tombol "Kirim").
+3. Kartu berisi form (Nama, NIM / NIP, tombol "Kirim").
 4. Footer kecil: nama kelompok/event.
 
 **Halaman Admin (`admin.html`)**
@@ -74,7 +74,7 @@ Latar halaman: `linear-gradient(160deg, var(--bg-from), var(--bg-to))`, opsional
 
 ## 7. Aksesibilitas Dasar
 
-- Setiap input punya `<label>` terhubung (`for`/`id`) dan `type` yang benar (`tel`, `email`, `text`) dengan `autocomplete` yang sesuai.
+- Setiap input punya `<label>` terhubung (`for`/`id`) dan `type` yang benar (`text`, `password`, `search`) dengan `autocomplete` yang sesuai.
 - Kontras teks memadai terhadap latar; fokus keyboard terlihat jelas.
 - Pesan error dan sukses diumumkan dengan `aria-live="polite"`.
 
